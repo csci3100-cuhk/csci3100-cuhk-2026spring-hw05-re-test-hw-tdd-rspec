@@ -1,6 +1,5 @@
-# Dockerfile for HW05 - Ruby on Rails (Autograding environment)
-# Versions strictly follow .github/workflows/classroom.yml
-# Uses Ubuntu 20.04 + ruby-build to compile Ruby 2.7.0 exactly
+# Dockerfile for HW05 - Ruby on Rails (development environment)
+# Keep the Ruby and grader versions aligned with .github/workflows/classroom.yml.
 
 FROM ubuntu:20.04
 
@@ -8,8 +7,18 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
-# Install system dependencies for compiling Ruby and running the app
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Pin the build tool as well as Ruby. The current ruby-build definitions include
+# Ruby 2.7.0, but an unpinned git clone can change or remove old definitions.
+ARG RUBY_BUILD_COMMIT=3aceff1fc2fa88b0856fbc3bfc63a0685c645a15
+
+# Install system dependencies for compiling Ruby and running the app.
+# Retry transient mirror failures so a Codespace build does not fail on one
+# dropped package download.
+RUN apt-get update -o Acquire::Retries=5 -o Acquire::http::Timeout=60 && \
+apt-get install -y \
+-o Acquire::Retries=5 \
+-o Acquire::http::Timeout=60 \
+--no-install-recommends \
 autoconf \
 bison \
 build-essential \
@@ -31,8 +40,9 @@ nodejs \
 openssl \
 && rm -rf /var/lib/apt/lists/*
 
-# Install ruby-build and compile Ruby 2.7.0 (exact version from workflow)
-RUN git clone --depth 1 https://github.com/rbenv/ruby-build.git /tmp/ruby-build && \
+# Install the pinned ruby-build revision and compile Ruby 2.7.0 exactly.
+RUN git clone https://github.com/rbenv/ruby-build.git /tmp/ruby-build && \
+git -C /tmp/ruby-build checkout "$RUBY_BUILD_COMMIT" && \
 /tmp/ruby-build/bin/ruby-build 2.7.0 /usr/local && \
 rm -rf /tmp/ruby-build
 
@@ -64,22 +74,26 @@ WORKDIR /app
 # Install Bundler 1.15.3 (exact version from workflow)
 RUN gem install bundler -v 1.15.3 --no-document
 
-# Install grader gems (exact versions from workflow)
-# Pin public_suffix and addressable to versions compatible with Ruby 2.7
-# (latest public_suffix requires Ruby >= 3.2)
+# Install grader gems. Keep these pins aligned with the workflow.
 RUN gem install public_suffix -v 5.1.1 --no-document && \
 gem install addressable -v 2.8.6 --no-document && \
+gem install rubyntlm -v 0.6.5 --no-document && \
 gem install rspec -v 3.10.0 --no-document && \
 gem install nokogiri -v 1.12.5 --no-document && \
 gem install connection_pool -v 2.5.5 --no-document && \
 gem install net-http-persistent -v 4.0.1 --no-document && \
-gem install mechanize -v 2.8.2 --no-document
+gem install mechanize -v 2.8.2 --no-document --conservative
 
 # Copy Gemfile and Gemfile.lock first for layer caching
 COPY Gemfile Gemfile.lock ./
 
 # Install app dependencies (excluding production group, same as workflow)
-RUN bundle _1.15.3_ install --without production
+RUN set -e; \
+for attempt in 1 2 3; do \
+  bundle _1.15.3_ install --without production --full-index --retry 5 && break; \
+  if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+  sleep 5; \
+done
 
 # Copy the rest of the application
 COPY . .
