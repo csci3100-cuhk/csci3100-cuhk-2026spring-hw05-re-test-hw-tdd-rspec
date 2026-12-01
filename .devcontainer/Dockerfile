@@ -6,6 +6,7 @@ FROM ubuntu:20.04
 ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
+ENV BUNDLE_WITHOUT=production
 
 # Pin the build tool as well as Ruby. The current ruby-build definitions include
 # Ruby 2.7.0, but an unpinned git clone can change or remove old definitions.
@@ -29,6 +30,7 @@ libffi-dev \
 libgdbm-dev \
 libncurses5-dev \
 libreadline-dev \
+libpq-dev \
 libsqlite3-dev \
 libssl-dev \
 libxml2-dev \
